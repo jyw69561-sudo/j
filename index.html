@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>잠들지 않는 이웃 – 30초 애니메틱</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="540" height="960"></canvas>
+  <div id="bar"><i id="p"></i></div>
+</div>
+<div id="row">
+  <button id="b">▶ 재생</button>
+  <span id="tm">0:00 / 0:30</span>
+</div>
+
+<!-- 로드 순서가 중요합니다 (모듈 번들러 없이 file://로 바로 열 수 있게 일반 스크립트로 구성) -->
+<script src="src/config.js"></script>
+<script src="src/draw.js"></script>
+<script src="src/scenes.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/player.js"></script>
+</body>
+</html>
