@@ -1,0 +1,69 @@
+name: 모의매매 봇
+
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "실행 시간(시간). 최대 5.5"
+        default: "5.5"
+      fresh:
+        description: "이전 기록을 버리고 $125부터 새로 시작"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paper-bot
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 이전 기록 불러오기
+        if: ${{ !inputs.fresh }}
+        uses: actions/cache/restore@v4
+        with:
+          path: paper-bot/data
+          key: paper-bot-${{ github.run_id }}
+          restore-keys: paper-bot-
+
+      - name: 테스트
+        working-directory: paper-bot
+        run: python3 -m unittest
+
+      - name: 모의매매
+        working-directory: paper-bot
+        env:
+          HOURS: ${{ inputs.hours }}
+        run: |
+          hours=$(python3 -c 'import os; h = float(os.environ["HOURS"]); print(min(max(h, 0.01), 5.5))')
+          python3 -u bot.py --hours "$hours"
+
+      - name: 결과 요약
+        if: always()
+        working-directory: paper-bot
+        run: |
+          {
+            echo "## 모의매매 결과"
+            python3 bot.py --report
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 기록 저장 (다음 실행에서 이어서)
+        if: always() && hashFiles('paper-bot/data/state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: paper-bot/data
+          key: paper-bot-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: 거래 내역 올리기
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paper-bot-results
+          path: paper-bot/data
+          if-no-files-found: ignore
