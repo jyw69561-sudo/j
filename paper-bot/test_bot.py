@@ -75,11 +75,24 @@ class BotTest(unittest.TestCase):
         history = [[i * 15, 125 - i / 100] for i in range(500)]
         self.assertEqual(len(chart.sample(history, 60)), 60)
         self.assertEqual(chart.sample(history, 60)[-1], history[-1])
-        self.assertIn("xychart-beta", chart.mermaid(history))
-        self.assertNotIn("xychart", chart.mermaid([]))
-        state = bought()
-        state["trades"] = [{"time": 0, "symbol": "<b>", "reason": "손절", "pnl": -1.0}]
-        self.assertIn("&lt;b&gt;", chart.page(state, 125.0))
+        self.assertIn("xychart-beta", chart.mermaid(history, "t", 100, 130))
+        self.assertNotIn("xychart", chart.mermaid([], "t", 100, 130))
+
+    def test_variants_trade_independently(self):
+        with tempfile.TemporaryDirectory() as d:
+            states = bot.load_all(Path(d))
+            bot.tick(states, {"A": quote(symbol="<b>")}, NOW, Path(d))
+            self.assertEqual(states["base"]["positions"]["A"]["cost"], 10.15)
+            self.assertEqual(states["big"]["positions"]["A"]["cost"], 25.15)
+            self.assertEqual(states["safe"]["positions"], {})  # 생긴 지 1시간이라 제외
+            bot.tick(states, {"A": quote(symbol="<b>", price=1.2)}, NOW + 15, Path(d))
+            self.assertEqual(states["base"]["positions"], {})
+            self.assertIn("A", states["wide"]["positions"])  # 30%까지 기다림
+            self.assertEqual(bot.load_all(Path(d)), states)
+            page = (Path(d) / "chart.html").read_text(encoding="utf-8")
+            self.assertIn("&lt;b&gt;", page)
+            self.assertNotIn("<b><", page)
+            self.assertIn("|", chart.markdown(bot.compare(states), 125.0))
 
     def test_parse_pair_missing_field(self):
         self.assertIsNone(bot.parse_pair({"priceUsd": "1"}))

@@ -30,6 +30,18 @@ CONFIG = {
     "max_misses": 5,              # 연속으로 시세가 사라지면 0원 처리
 }
 
+# 비교할 규칙. CONFIG 에서 바꾸는 값만 적는다. 모두 같은 시세를 보고 각자 $125로 매매한다.
+VARIANTS = {
+    "base": ("기본", {}),
+    "big": ("$25씩 3개", {"position_usd": 25.0, "max_positions": 3}),
+    "wide": ("익절 30%", {"take_profit": 0.30}),
+    "safe": ("큰 풀만", {"min_liquidity_usd": 100_000, "min_age_sec": 6 * 3600}),
+}
+
+
+def variant_config(key):
+    return {**CONFIG, **VARIANTS[key][1]}
+
 
 def get_json(path):
     req = urllib.request.Request(API + path, headers={"User-Agent": "paper-bot"})
@@ -181,7 +193,6 @@ def save(state, directory):
     tmp = directory / "state.json.tmp"
     tmp.write_text(json.dumps(state, ensure_ascii=False))
     os.replace(tmp, directory / "state.json")
-    (directory / "chart.html").write_text(chart.page(state, CONFIG["start_cash"]), encoding="utf-8")
     if state["trades"]:
         with open(directory / "trades.csv", "w", newline="", encoding="utf-8-sig") as f:
             writer = csv.DictWriter(f, fieldnames=state["trades"][0].keys())
@@ -194,6 +205,40 @@ def load(directory, cfg):
     return json.loads(path.read_text()) if path.exists() else new_state(cfg)
 
 
+def load_all(directory):
+    return {key: load(directory / key, variant_config(key)) for key in VARIANTS}
+
+
+def compare(states):
+    """규칙별 성적을 총자산이 큰 순서로."""
+    rows = []
+    for key, state in states.items():
+        cfg = variant_config(key)
+        trades = state["trades"]
+        rows.append({"key": key, "name": VARIANTS[key][0], "equity": equity(state, cfg),
+                     "trades": len(trades), "wins": sum(t["pnl"] > 0 for t in trades),
+                     "history": state.get("history", []), "recent": trades[-10:]})
+    return sorted(rows, key=lambda r: r["equity"], reverse=True)
+
+
+def tick(states, quotes, now, directory):
+    """같은 시세로 모든 규칙을 한 번씩 돌리고 저장한다."""
+    events = []
+    for key, state in states.items():
+        cfg = variant_config(key)
+        events += [f"[{VARIANTS[key][0]}] {e}" for e in step(state, quotes, now, cfg)]
+        state.setdefault("history", []).append([int(now), round(equity(state, cfg), 2)])
+        save(state, directory / key)
+    page = chart.page(compare(states), CONFIG["start_cash"])
+    (directory / "chart.html").write_text(page, encoding="utf-8")
+    return events
+
+
+def summary(states):
+    return " | ".join(f"{r['name']} ${r['equity']:.2f} ({r['trades']}건, 이익 {r['wins']})"
+                      for r in compare(states))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--interval", type=float, default=15, help="시세 확인 간격(초)")
@@ -202,32 +247,30 @@ def main():
     parser.add_argument("--report", action="store_true", help="지금까지의 결과만 출력")
     args = parser.parse_args()
 
-    state = load(args.data, CONFIG)
+    states = load_all(args.data)
     if args.report:
-        print(report(state, CONFIG))
+        for key, state in states.items():
+            print(f"[{VARIANTS[key][0]}] {report(state, variant_config(key))}")
         return
 
     end = time.time() + args.hours * 3600
     try:
         while time.time() < end:
             try:
-                held = list(state["positions"])
+                held = list(dict.fromkeys(a for s in states.values() for a in s["positions"]))
                 addresses = held + [a for a in fetch_candidates() if a not in held]
                 quotes = fetch_quotes(addresses)
             except (OSError, ValueError) as error:
                 # 통신 실패는 '시세 사라짐'으로 세지 않는다.
                 print(f"시세 조회 실패, 다시 시도: {error}", flush=True)
             else:
-                for event in step(state, quotes, time.time(), CONFIG):
+                for event in tick(states, quotes, time.time(), args.data):
                     print(time.strftime("%H:%M:%S"), event, flush=True)
-                state.setdefault("history", []).append(
-                    [int(time.time()), round(equity(state, CONFIG), 2)])
-                save(state, args.data)
-                print(time.strftime("%H:%M:%S"), report(state, CONFIG), flush=True)
+                print(time.strftime("%H:%M:%S"), summary(states), flush=True)
             time.sleep(args.interval)
     except KeyboardInterrupt:
         pass
-    print(report(state, CONFIG))
+    print(summary(states))
 
 
 if __name__ == "__main__":

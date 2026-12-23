@@ -49,14 +49,12 @@ jobs:
         working-directory: paper-bot
         run: |
           {
-            echo "## 모의매매 결과"
-            python3 bot.py --report
-            echo
+            echo "## 규칙 비교 결과"
             python3 chart.py
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 기록 저장 (다음 실행에서 이어서)
-        if: always() && hashFiles('paper-bot/data/state.json') != ''
+        if: always() && hashFiles('paper-bot/data/**/state.json') != ''
         uses: actions/cache/save@v4
         with:
           path: paper-bot/data
