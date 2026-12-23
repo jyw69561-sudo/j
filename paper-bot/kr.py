@@ -124,6 +124,13 @@ def scan(skill):
         return []
 
 
+def log(path, line):
+    """신호와 거래를 일어난 순서대로 파일에도 남긴다."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
 def save(state, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -146,6 +153,7 @@ def main():
         return
     if not (args.skill / "krcommon" / "toss.py").exists():
         sys.exit(f"스킬 폴더를 찾지 못했습니다: {args.skill} (--skill 로 지정)")
+    events_log, stop_file = args.data.parent / "events.log", args.data.parent / "STOP"
     sys.path.insert(0, str(args.skill))
     from krcommon import krx, toss
     client = toss.Client()
@@ -161,6 +169,7 @@ def main():
             if now.weekday() >= 5 or now.time() >= CLOSE_AT:
                 for event in sell(state, {}, now, cfg):  # 남은 보유분은 마지막 가격으로 정리
                     print(event)
+                    log(events_log, f"{now:%Y-%m-%d %H:%M:%S} {event}")
                 save(state, args.data)
                 print("장이 끝났습니다.", report(state, cfg))
                 return
@@ -175,9 +184,18 @@ def main():
                     prices = last_prices([h["symbol"] for h in hits])
                     for hit in hits:
                         hit["last"] = prices.get(hit["symbol"])
-                    events += buy(state, hits, krx.kst_now(), cfg)
+                    for hit in hits:
+                        if signal_age(hit, now) <= cfg["max_signal_age_min"]:
+                            log(events_log, f"{now:%Y-%m-%d %H:%M:%S} 신호 {hit.get('name') or hit['symbol']} "
+                                            f"{hit['at']} 범위 고가 대비 {hit['pct_over']:+}%")
+                    # STOP 파일이 있으면 새로 사지 않는다. 파는 것은 계속한다.
+                    if stop_file.exists():
+                        print("STOP 파일이 있어 새 매수를 쉽니다.", flush=True)
+                    else:
+                        events += buy(state, hits, krx.kst_now(), cfg)
                 for event in events:
                     print(now.strftime("%H:%M:%S"), event, flush=True)
+                    log(events_log, f"{now:%Y-%m-%d %H:%M:%S} {event}")
                 if events:
                     print(report(state, cfg), flush=True)
                 save(state, args.data)
