@@ -7,6 +7,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+import chart
+
 API = "https://api.dexscreener.com"
 
 CONFIG = {
@@ -179,6 +181,7 @@ def save(state, directory):
     tmp = directory / "state.json.tmp"
     tmp.write_text(json.dumps(state, ensure_ascii=False))
     os.replace(tmp, directory / "state.json")
+    (directory / "chart.html").write_text(chart.page(state, CONFIG["start_cash"]), encoding="utf-8")
     if state["trades"]:
         with open(directory / "trades.csv", "w", newline="", encoding="utf-8-sig") as f:
             writer = csv.DictWriter(f, fieldnames=state["trades"][0].keys())
@@ -217,6 +220,8 @@ def main():
             else:
                 for event in step(state, quotes, time.time(), CONFIG):
                     print(time.strftime("%H:%M:%S"), event, flush=True)
+                state.setdefault("history", []).append(
+                    [int(time.time()), round(equity(state, CONFIG), 2)])
                 save(state, args.data)
                 print(time.strftime("%H:%M:%S"), report(state, CONFIG), flush=True)
             time.sleep(args.interval)

@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 import bot
+import chart
 
 CFG = bot.CONFIG
 NOW = 1_000_000.0
@@ -69,6 +70,16 @@ class BotTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             bot.save(state, Path(d))
             self.assertEqual(bot.load(Path(d), CFG), state)
+
+    def test_chart(self):
+        history = [[i * 15, 125 - i / 100] for i in range(500)]
+        self.assertEqual(len(chart.sample(history, 60)), 60)
+        self.assertEqual(chart.sample(history, 60)[-1], history[-1])
+        self.assertIn("xychart-beta", chart.mermaid(history))
+        self.assertNotIn("xychart", chart.mermaid([]))
+        state = bought()
+        state["trades"] = [{"time": 0, "symbol": "<b>", "reason": "손절", "pnl": -1.0}]
+        self.assertIn("&lt;b&gt;", chart.page(state, 125.0))
 
     def test_parse_pair_missing_field(self):
         self.assertIsNone(bot.parse_pair({"priceUsd": "1"}))

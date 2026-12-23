@@ -51,6 +51,8 @@ jobs:
           {
             echo "## 모의매매 결과"
             python3 bot.py --report
+            echo
+            python3 chart.py
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 기록 저장 (다음 실행에서 이어서)
